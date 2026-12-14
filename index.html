@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gemini Code Runner</title>
+  <style>
+    :root { color-scheme: dark; --bg:#090b10; --panel:#11151d; --line:#293244; --text:#edf2ff; --muted:#9ca8bd; --accent:#78a9ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    header { height:58px; display:flex; align-items:center; gap:12px; padding:0 16px; border-bottom:1px solid var(--line); }
+    h1 { margin:0; font-size:16px; }
+    .spacer { flex:1; }
+    button { border:1px solid var(--line); border-radius:7px; background:#171c26; color:var(--text); padding:8px 12px; cursor:pointer; }
+    button.primary { border-color:#78a9ff; background:#78a9ff; color:#09101d; font-weight:700; }
+    button:hover { filter:brightness(1.12); }
+    main { height:calc(100vh - 58px); display:grid; grid-template-columns:minmax(300px,44%) minmax(300px,56%); }
+    .editor { display:grid; grid-template-rows:40px 1fr; min-width:0; border-right:1px solid var(--line); }
+    .tabs { display:flex; border-bottom:1px solid var(--line); background:var(--panel); }
+    .tab { border:0; border-right:1px solid var(--line); border-radius:0; background:transparent; color:var(--muted); }
+    .tab.active { color:var(--text); border-bottom:2px solid var(--accent); background:#171c26; }
+    textarea { width:100%; height:100%; resize:none; border:0; outline:0; padding:16px; background:#0c1017; color:#dce6f5; font:13px/1.55 "SFMono-Regular",Consolas,"Liberation Mono",monospace; tab-size:2; }
+    .preview { min-width:0; display:grid; grid-template-rows:40px 1fr; }
+    .preview-head { display:flex; align-items:center; padding:0 12px; border-bottom:1px solid var(--line); color:var(--muted); background:var(--panel); }
+    iframe { width:100%; height:100%; border:0; background:white; }
+    @media (max-width:760px) { main { grid-template-columns:1fr; grid-template-rows:50vh 50vh; } .editor { border-right:0; border-bottom:1px solid var(--line); } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Gemini Code Runner</h1>
+    <div class="spacer"></div>
+    <button id="reset">Reset</button>
+    <button id="run" class="primary">Run</button>
+  </header>
+  <main>
+    <section class="editor" aria-label="Code editor">
+      <nav class="tabs" aria-label="Files">
+        <button class="tab active" data-kind="html">HTML</button>
+        <button class="tab" data-kind="css">CSS</button>
+        <button class="tab" data-kind="js">JavaScript</button>
+      </nav>
+      <textarea id="code" aria-label="Code" spellcheck="false"></textarea>
+    </section>
+    <section class="preview" aria-label="Preview">
+      <div class="preview-head">Preview</div>
+      <iframe id="preview" title="Code preview" sandbox="allow-scripts allow-modals"></iframe>
+    </section>
+  </main>
+  <script>
+    const defaults = {
+      html: `<main class="card">
+  <p class="eyebrow">Browser playground</p>
+  <h1>Write it. Run it.</h1>
+  <p id="message">Edit HTML, CSS, and JavaScript, then run.</p>
+  <button id="hello">Try JavaScript</button>
+</main>`,
+      css: `body {
+  min-height: 100vh;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  background: #edf3ff;
+  color: #172033;
+  font-family: system-ui, sans-serif;
+}
+.card { max-width: 520px; text-align: center; }
+.eyebrow { color: #5d6f91; text-transform: uppercase; letter-spacing: .12em; }
+button { border: 0; border-radius: 8px; padding: 11px 16px; background: #3567ce; color: white; font-weight: 700; }
+button:active { transform: scale(.98); }`,
+      js: `document.getElementById("hello").addEventListener("click", () => {
+  document.getElementById("message").textContent = "JavaScript is running!";
+});`
+    };
+
+    const saved = JSON.parse(localStorage.getItem("gemini-code-runner") || "null");
+    const code = { ...defaults, ...(saved || {}) };
+    const textarea = document.getElementById("code");
+    const tabs = [...document.querySelectorAll(".tab")];
+    let active = "html";
+
+    function escapeScript(value) {
+      return value.replace(/<\/script/gi, "<\\/script");
+    }
+
+    function run() {
+      const documentText = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${code.css}</style></head>
+<body>${code.html}<script>${escapeScript(code.js)}<\/script></body>
+</html>`;
+      document.getElementById("preview").srcdoc = documentText;
+      localStorage.setItem("gemini-code-runner", JSON.stringify(code));
+    }
+
+    function selectTab(kind) {
+      code[active] = textarea.value;
+      active = kind;
+      textarea.value = code[kind];
+      tabs.forEach(tab => tab.classList.toggle("active", tab.dataset.kind === kind));
+      textarea.focus();
+    }
+
+    tabs.forEach(tab => tab.addEventListener("click", () => selectTab(tab.dataset.kind)));
+    document.getElementById("run").addEventListener("click", run);
+    document.getElementById("reset").addEventListener("click", () => {
+      Object.assign(code, defaults);
+      localStorage.removeItem("gemini-code-runner");
+      textarea.value = code[active];
+      run();
+    });
+    textarea.addEventListener("input", () => { code[active] = textarea.value; });
+    textarea.addEventListener("keydown", event => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); run(); }
+      if (event.key === "Tab") {
+        event.preventDefault();
+        const start = textarea.selectionStart;
+        textarea.setRangeText("  ", start, textarea.selectionEnd, "end");
+        code[active] = textarea.value;
+      }
+    });
+
+    textarea.value = code[active];
+    run();
+  </script>
+</body>
+</html>
